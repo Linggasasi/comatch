@@ -1,0 +1,361 @@
+// CoMatch — Prisma schema (Tech League 2026)
+// Blueprint: AGENTS.md §5. Seluruh tabel memakai snake_case di PostgreSQL via @@map/@map.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // pooled (Neon/Supabase pooler) untuk runtime serverless
+  directUrl = env("DIRECT_URL") // koneksi langsung untuk migrasi
+}
+
+// ─────────────────────────────── ENUMS ───────────────────────────────
+
+enum RoleType {
+  STUDENT
+  MENTOR
+  ADMIN
+}
+
+enum Role3H {
+  HACKER
+  HIPSTER
+  HUSTLER
+}
+
+enum ValidationStatus {
+  UNVALIDATED
+  PENDING
+  VALIDATED
+  NEEDS_REVIEW
+}
+
+enum TeamStatus {
+  DRAFT // diusulkan agen, menunggu Approval Gate
+  LOCKED // disetujui manusia, undangan terkirim
+  ACTIVE
+  ARCHIVED
+  CANCELLED // ditolak di Approval Gate
+}
+
+enum MemberStatus {
+  INVITED
+  ACCEPTED
+  DECLINED
+}
+
+enum SessionStatus {
+  DRAFT // draf dari agen, menunggu persetujuan tim (HITL #1)
+  PENDING_APPROVAL // menunggu persetujuan mentor (HITL #2)
+  SCHEDULED // disetujui mentor → Jitsi room + reminder dibuat
+  COMPLETED
+  CANCELLED
+}
+
+enum MilestoneStatus {
+  DRAFT
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+enum NotificationType {
+  INFO
+  TEAM_INVITE
+  SESSION
+  MILESTONE
+  AGENT
+  REMINDER
+}
+
+enum AgentRunStatus {
+  RUNNING
+  AWAITING_APPROVAL
+  COMPLETED
+  REJECTED
+  FAILED
+}
+
+enum ApprovalActionType {
+  LOCK_TEAM
+  SCHEDULE_MENTORSHIP
+  SAVE_MILESTONES
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ReminderType {
+  SESSION_24H
+  SESSION_1H
+  SESSION_10M
+  MILESTONE_24H
+}
+
+enum ReminderStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+// ─────────────────────────────── MODELS ───────────────────────────────
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  fullName     String   @map("full_name")
+  major        String?
+  university   String?
+  avatarUrl    String?  @map("avatar_url")
+  roleType     RoleType @default(STUDENT) @map("role_type")
+  isDemo       Boolean  @default(false) @map("is_demo")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  studentProfile     StudentProfile?
+  mentor             Mentor?
+  teamMemberships    TeamMember[]
+  ledTeams           Team[]              @relation("TeamLeader")
+  notifications      Notification[]
+  agentRuns          AgentRun[]
+  decidedApprovals   AgentApproval[]     @relation("ApprovalDecider")
+  requestedSessions  MentorshipSession[] @relation("SessionRequester")
+  scheduledReminders ScheduledReminder[]
+
+  @@map("users")
+}
+
+model StudentProfile {
+  id                String           @id @default(cuid())
+  userId            String           @unique @map("user_id")
+  role3h            Role3H           @map("role_3h")
+  headline          String?
+  bio               String?
+  cvUrl             String?          @map("cv_url")
+  linkedinUrl       String?          @map("linkedin_url")
+  /// [{ type: "github" | "figma" | "behance" | "dribbble" | "proposal" | "pitch_deck" | "other", url, label }]
+  portfolioLinks    Json             @default("[]") @map("portfolio_links")
+  /// { skills: [{ name, score }], summary, strengths[], gaps[], model, validatedBy }
+  aiValidatedSkills Json?            @map("ai_validated_skills")
+  skillScore        Int              @default(0) @map("skill_score") // 0–100 agregat skill vector
+  interests         String[]         @default([]) // domain lomba: fintech, healthtech, agritech, ...
+  validationStatus  ValidationStatus @default(UNVALIDATED) @map("validation_status")
+  validatedAt       DateTime?        @map("validated_at")
+  isAvailable       Boolean          @default(true) @map("is_available")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([role3h, validationStatus, skillScore])
+  @@map("student_profiles")
+}
+
+model Team {
+  id                  String     @id @default(cuid())
+  name                String
+  competitionName     String     @map("competition_name")
+  competitionCategory String?    @map("competition_category")
+  description         String?
+  status              TeamStatus @default(DRAFT)
+  leaderId            String?    @map("leader_id")
+  agentRunId          String?    @map("agent_run_id")
+  createdAt           DateTime   @default(now()) @map("created_at")
+  updatedAt           DateTime   @updatedAt @map("updated_at")
+
+  leader     User?                  @relation("TeamLeader", fields: [leaderId], references: [id], onDelete: SetNull)
+  agentRun   AgentRun?              @relation(fields: [agentRunId], references: [id], onDelete: SetNull)
+  members    TeamMember[]
+  sessions   MentorshipSession[]
+  milestones CompetitionMilestone[]
+
+  @@index([status])
+  @@map("teams")
+}
+
+model TeamMember {
+  id             String       @id @default(cuid())
+  teamId         String       @map("team_id")
+  userId         String       @map("user_id")
+  assignedRole3h Role3H       @map("assigned_role_3h")
+  memberStatus   MemberStatus @default(INVITED) @map("member_status")
+  matchScore     Int?         @map("match_score")
+  matchReason    String?      @map("match_reason")
+  joinedAt       DateTime     @default(now()) @map("joined_at")
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+  @@map("team_members")
+}
+
+model Mentor {
+  id                     String   @id @default(cuid())
+  userId                 String   @unique @map("user_id")
+  title                  String? // mis. "Dosen Sistem Informasi", "Product Lead"
+  organization           String?
+  bio                    String
+  expertiseTags          String[] @map("expertise_tags")
+  /// { timezone: "Asia/Jakarta", weekly: [{ day: 1..7 (ISO, 1=Senin), start: "19:00", end: "21:00" }] }
+  availabilitySchedule   Json     @map("availability_schedule")
+  sessionDurationMinutes Int      @default(60) @map("session_duration_minutes")
+  rating                 Float    @default(4.8)
+
+  user     User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions MentorshipSession[]
+
+  @@map("mentors")
+}
+
+model MentorshipSession {
+  id              String        @id @default(cuid())
+  teamId          String        @map("team_id")
+  mentorId        String        @map("mentor_id")
+  requestedById   String?       @map("requested_by_id")
+  agentRunId      String?       @map("agent_run_id")
+  topic           String
+  agenda          String?
+  scheduledAt     DateTime      @map("scheduled_at")
+  durationMinutes Int           @default(60) @map("duration_minutes")
+  jitsiRoomUrl    String?       @map("jitsi_room_url")
+  status          SessionStatus @default(DRAFT)
+  mentorNote      String?       @map("mentor_note")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  team        Team                @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  mentor      Mentor              @relation(fields: [mentorId], references: [id], onDelete: Cascade)
+  requestedBy User?               @relation("SessionRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  agentRun    AgentRun?           @relation(fields: [agentRunId], references: [id], onDelete: SetNull)
+  materials   SessionMaterial[]
+  reminders   ScheduledReminder[]
+
+  @@index([mentorId, scheduledAt])
+  @@index([status, scheduledAt])
+  @@map("mentorship_sessions")
+}
+
+model SessionMaterial {
+  id          String   @id @default(cuid())
+  sessionId   String   @map("session_id")
+  title       String
+  fileUrl     String   @map("file_url")
+  description String?
+  uploadedAt  DateTime @default(now()) @map("uploaded_at")
+
+  session MentorshipSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@map("session_materials")
+}
+
+model CompetitionMilestone {
+  id              String          @id @default(cuid())
+  teamId          String          @map("team_id")
+  agentRunId      String?         @map("agent_run_id")
+  competitionName String          @map("competition_name")
+  title           String
+  description     String?
+  dueDate         DateTime        @map("due_date")
+  status          MilestoneStatus @default(DRAFT)
+  orderIndex      Int             @default(0) @map("order_index")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  team      Team                @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  agentRun  AgentRun?           @relation(fields: [agentRunId], references: [id], onDelete: SetNull)
+  reminders ScheduledReminder[]
+
+  @@index([teamId, status, dueDate])
+  @@map("competition_milestones")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String           @map("user_id")
+  title     String
+  message   String
+  type      NotificationType @default(INFO)
+  link      String?
+  isRead    Boolean          @default(false) @map("is_read")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}
+
+model AgentRun {
+  id           String         @id @default(cuid())
+  userId       String         @map("user_id")
+  prompt       String
+  /// [{ id, title, description, status: "pending" | "running" | "done" | "awaiting_approval" | "failed" }]
+  planSteps    Json           @default("[]") @map("plan_steps")
+  /// [{ id, at, kind: "thought" | "tool_call" | "tool_result" | "approval_gate" | "error" | "final", tool?, args?, result?, summary }]
+  toolLogs     Json           @default("[]") @map("tool_logs")
+  finalSummary String?        @map("final_summary")
+  model        String?
+  usedFallback Boolean        @default(false) @map("used_fallback")
+  status       AgentRunStatus @default(RUNNING)
+  error        String?
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  approvals  AgentApproval[]
+  teams      Team[]
+  sessions   MentorshipSession[]
+  milestones CompetitionMilestone[]
+
+  @@index([userId, createdAt])
+  @@map("agent_runs")
+}
+
+model AgentApproval {
+  id           String             @id @default(cuid())
+  agentRunId   String             @map("agent_run_id")
+  actionType   ApprovalActionType @map("action_type")
+  title        String
+  /// Draf aksi permanen yang menunggu keputusan manusia (kandidat tim / jadwal mentor / milestone)
+  payload      Json
+  status       ApprovalStatus     @default(PENDING)
+  decidedById  String?            @map("decided_by")
+  decidedAt    DateTime?          @map("decided_at")
+  decisionNote String?            @map("decision_note")
+  createdAt    DateTime           @default(now()) @map("created_at")
+
+  agentRun  AgentRun @relation(fields: [agentRunId], references: [id], onDelete: Cascade)
+  decidedBy User?    @relation("ApprovalDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([agentRunId, status])
+  @@map("agent_approvals")
+}
+
+/// Antrean pengingat untuk Vercel Cron. idempotencyKey mencegah email ganda.
+model ScheduledReminder {
+  id             String         @id @default(cuid())
+  idempotencyKey String         @unique @map("idempotency_key") // mis. "session:{id}:SESSION_1H:{userId}"
+  type           ReminderType
+  userId         String         @map("user_id")
+  sessionId      String?        @map("session_id")
+  milestoneId    String?        @map("milestone_id")
+  sendAt         DateTime       @map("send_at")
+  status         ReminderStatus @default(PENDING)
+  attempts       Int            @default(0)
+  sentAt         DateTime?      @map("sent_at")
+  lastError      String?        @map("last_error")
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session   MentorshipSession?    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  milestone CompetitionMilestone? @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+
+  @@index([status, sendAt])
+  @@map("scheduled_reminders")
+}
