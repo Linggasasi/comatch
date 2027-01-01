@@ -18,7 +18,7 @@ export default async function OnboardingPage() {
       : null;
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="flex min-h-screen flex-col bg-white md:flex-row">
       <AppNav
         user={{
           id: user.id,
@@ -28,7 +28,7 @@ export default async function OnboardingPage() {
           isDemo: user.isDemo,
         }}
       />
-      <main>
+      <main className="min-w-0 flex-1">
         <OnboardingForm
           initial={{
             fullName: user.fullName,

@@ -4,20 +4,19 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  ArrowLeftRight,
   Bell,
-  Bot,
-  Video,
   CheckCheck,
+  Command,
   Flag,
   GraduationCap,
   LogOut,
-  RefreshCw,
-  Sparkles,
   UserCheck,
+  Video,
 } from "lucide-react";
 import { toast } from "sonner";
+import { BrandMark } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,7 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-interface NavUser {
+export interface NavUser {
   id: string;
   fullName: string;
   email: string;
@@ -126,89 +125,62 @@ export function AppNav({ user }: { user: NavUser }) {
     user.roleType === "MENTOR"
       ? [
           { href: "/mentor", label: "Portal Mentor", icon: GraduationCap },
-          { href: "/dashboard", label: "Agentic Center", icon: Bot },
+          { href: "/dashboard", label: "Agentic Desk", icon: Command },
           { href: "/milestones", label: "Milestone", icon: Flag },
         ]
       : [
-          { href: "/dashboard", label: "Command Center", icon: Bot },
+          { href: "/dashboard", label: "Agentic Desk", icon: Command },
           { href: "/onboarding", label: "Profil 3H", icon: UserCheck },
-          { href: "/mentoring", label: "Mentoring & Jitsi", icon: Video },
+          { href: "/mentoring", label: "Mentoring", icon: Video },
           { href: "/milestones", label: "Milestone", icon: Flag },
         ];
 
+  const initials = user.fullName
+    .split(" ")
+    .slice(0, 2)
+    .map((s) => s[0]?.toUpperCase() ?? "")
+    .join("");
+
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
-        <div className="flex items-center gap-6">
+    <>
+      {/* Desktop Left Sidebar */}
+      <aside className="hidden w-[236px] shrink-0 flex-col border-r border-[#E5E5EA] bg-[#F5F5F7] md:flex">
+        {/* Brand Header */}
+        <div className="flex h-13 items-center justify-between border-b border-[#E5E5EA] px-4">
           <Link
             href={user.roleType === "MENTOR" ? "/mentor" : "/dashboard"}
-            className="flex items-center gap-2 font-bold tracking-tight text-slate-900"
+            className="flex items-center gap-2.5 text-[#1D1D1F]"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm">
-              <Sparkles className="h-4 w-4" />
-            </span>
-            <span className="text-lg">CoMatch</span>
-            <Badge variant="secondary" className="hidden text-[10px] sm:inline-flex">
-              Agentic 3H
-            </Badge>
+            <BrandMark size={22} />
+            <span className="text-[15px] font-semibold tracking-[-0.02em]">CoMatch</span>
           </Link>
-
-          <nav className="hidden items-center gap-1 md:flex">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = pathname === item.href;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
-                    active
-                      ? "bg-indigo-50 text-indigo-700"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleSwitchDemo}
-            disabled={switching}
-            className="hidden gap-1.5 text-xs sm:inline-flex"
-            title="Beralih cepat antara Demo Mahasiswa dan Demo Mentor"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${switching ? "animate-spin" : ""}`} />
-            {user.roleType === "MENTOR" ? "Switch ke Mahasiswa" : "Switch ke Mentor"}
-          </Button>
 
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
-                <Button variant="ghost" size="icon" className="relative" aria-label="Notifikasi" />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="relative h-7 w-7 text-[#6E6E73] hover:bg-black/[0.05] hover:text-[#1D1D1F]"
+                  aria-label="Notifikasi"
+                />
               }
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
+                <span className="absolute top-0.5 right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#0071E3] px-1 text-[9px] font-semibold text-white">
                   {unreadCount}
                 </span>
               )}
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-80">
-              <DropdownMenuLabel className="flex items-center justify-between">
-                <span>Notifikasi</span>
+            <DropdownMenuContent align="start" side="right" className="w-80 border-[#E5E5EA] bg-white">
+              <DropdownMenuLabel className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[#1D1D1F]">Notifikasi</span>
                 {unreadCount > 0 && (
                   <button
                     type="button"
                     onClick={markAllRead}
-                    className="inline-flex items-center gap-1 text-xs font-normal text-indigo-600 hover:underline"
+                    className="inline-flex items-center gap-1 font-medium text-[#0071E3] hover:underline"
                   >
                     <CheckCheck className="h-3.5 w-3.5" />
                     Tandai dibaca
@@ -217,7 +189,7 @@ export function AppNav({ user }: { user: NavUser }) {
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               {notifications.length === 0 ? (
-                <div className="px-3 py-6 text-center text-xs text-slate-500">
+                <div className="px-3 py-6 text-center text-xs text-[#6E6E73]">
                   Belum ada notifikasi.
                 </div>
               ) : (
@@ -229,54 +201,127 @@ export function AppNav({ user }: { user: NavUser }) {
                         if (n.link) router.push(n.link);
                       }}
                       className={`flex flex-col items-start gap-0.5 py-2.5 ${
-                        !n.isRead ? "bg-indigo-50/50" : ""
+                        !n.isRead ? "bg-[#F5F5F7]" : ""
                       }`}
                     >
-                      <span className="text-xs font-semibold text-slate-900">{n.title}</span>
-                      <span className="line-clamp-2 text-xs text-slate-600">{n.message}</span>
+                      <span className="text-xs font-medium text-[#1D1D1F]">{n.title}</span>
+                      <span className="line-clamp-2 text-xs text-[#6E6E73]">{n.message}</span>
                     </DropdownMenuItem>
                   ))}
                 </div>
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-
-          <div className="hidden text-right lg:block">
-            <p className="text-xs font-semibold text-slate-900 leading-tight">{user.fullName}</p>
-            <p className="text-[11px] text-slate-500">{user.roleType}</p>
-          </div>
-
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={handleLogout}
-            title="Keluar"
-            aria-label="Keluar"
-          >
-            <LogOut className="h-4 w-4 text-slate-600" />
-          </Button>
         </div>
-      </div>
 
-      {/* Mobile navigation bar */}
-      <div className="flex items-center gap-1 overflow-x-auto border-t border-slate-100 px-3 py-1.5 md:hidden">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = pathname === item.href;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium ${
-                active ? "bg-indigo-50 text-indigo-700" : "text-slate-600"
-              }`}
+        {/* Navigation Links */}
+        <div className="flex-1 space-y-1 px-2.5 py-3">
+          <p className="px-2.5 pb-1.5 text-[11px] font-medium text-[#6E6E73]">Menu</p>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
+                  active
+                    ? "bg-white text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
+                    : "text-[#6E6E73] hover:bg-black/[0.04] hover:text-[#1D1D1F]"
+                }`}
+              >
+                <Icon className={`h-4 w-4 ${active ? "text-[#0071E3]" : "text-[#6E6E73]"}`} />
+                {item.label}
+              </Link>
+            );
+          })}
+        </div>
+
+        {/* Bottom Demo Switcher & Account */}
+        <div className="space-y-2.5 border-t border-[#E5E5EA] p-3">
+          <button
+            type="button"
+            onClick={handleSwitchDemo}
+            disabled={switching}
+            className="flex w-full items-center justify-between rounded-lg border border-[#D2D2D7] bg-white px-3 py-2 text-left text-xs font-medium text-[#1D1D1F] transition hover:bg-[#FAFAFC]"
+            title="Beralih cepat antara Demo Mahasiswa dan Demo Mentor"
+          >
+            <span className="flex items-center gap-2">
+              <ArrowLeftRight className={`h-3.5 w-3.5 text-[#0071E3] ${switching ? "animate-spin" : ""}`} />
+              {user.roleType === "MENTOR" ? "Switch ke Mahasiswa" : "Switch ke Mentor"}
+            </span>
+          </button>
+
+          <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#1D1D1F] text-[11px] font-semibold text-white">
+                {initials || "CM"}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-medium text-[#1D1D1F]">{user.fullName}</p>
+                <p className="truncate text-[11px] text-[#6E6E73]">
+                  {user.roleType === "MENTOR" ? "Mentor" : "Mahasiswa"}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Keluar"
+              aria-label="Keluar"
+              className="rounded-md p-1.5 text-[#6E6E73] transition hover:bg-black/[0.05] hover:text-[#1D1D1F]"
             >
-              <Icon className="h-3.5 w-3.5" />
-              {item.label}
-            </Link>
-          );
-        })}
-      </div>
-    </header>
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Mobile Top Bar */}
+      <header className="sticky top-0 z-40 border-b border-[#E5E7EB] bg-white md:hidden">
+        <div className="flex h-12 items-center justify-between px-4">
+          <Link
+            href={user.roleType === "MENTOR" ? "/mentor" : "/dashboard"}
+            className="flex items-center gap-2 font-semibold text-[#09090B]"
+          >
+            <BrandMark size={22} />
+            <span className="text-sm">CoMatch</span>
+          </Link>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleSwitchDemo}
+              disabled={switching}
+              className="h-7 gap-1 px-2 text-[11px]"
+            >
+              <ArrowLeftRight className="h-3 w-3" />
+              {user.roleType === "MENTOR" ? "Mahasiswa" : "Mentor"}
+            </Button>
+            <Button variant="ghost" size="icon" onClick={handleLogout} className="h-7 w-7">
+              <LogOut className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+        <nav className="flex items-center gap-1 overflow-x-auto border-t border-[#F1F2F5] px-3 py-1.5">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium ${
+                  active ? "bg-[#09090B] text-white" : "text-[#52525B]"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+      </header>
+    </>
   );
 }

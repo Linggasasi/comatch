@@ -8,18 +8,19 @@ import {
   Download,
   ExternalLink,
   FileText,
-  GraduationCap,
   Star,
   Video,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getSessionJoinState } from "@/lib/jitsi";
+import {
+  JitsiRoomModal,
+  ReminderTimeline,
+  type SessionReminderItem,
+} from "@/components/jitsi-room-modal";
 
 interface SessionItem {
   id: string;
@@ -43,6 +44,7 @@ interface SessionItem {
     fileUrl: string;
     description: string | null;
   }>;
+  reminders?: SessionReminderItem[];
 }
 
 interface MentorDirectoryItem {
@@ -71,6 +73,7 @@ function formatWIB(iso: string) {
 }
 
 export function MentoringClient() {
+  const [tab, setTab] = useState<"sessions" | "directory">("sessions");
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [mentors, setMentors] = useState<MentorDirectoryItem[]>([]);
   const [teams, setTeams] = useState<TeamOption[]>([]);
@@ -81,6 +84,7 @@ export function MentoringClient() {
   const [topic, setTopic] = useState("");
   const [selectedSlot, setSelectedSlot] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [activeJitsi, setActiveJitsi] = useState<{ url: string; topic: string } | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
@@ -109,13 +113,13 @@ export function MentoringClient() {
   }, [selectedTeamId]);
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
   }, [loadAll]);
 
   const handleBook = async (e: React.FormEvent, mentorId: string) => {
     e.preventDefault();
     if (!selectedTeamId) {
-      toast.error("Anda perlu memiliki minimal 1 tim terlebih dahulu (buat lewat Command Center).");
+      toast.error("Anda perlu memiliki minimal 1 tim terlebih dahulu (buat lewat Agentic Desk).");
       return;
     }
     setSubmitting(true);
@@ -137,9 +141,10 @@ export function MentoringClient() {
         toast.error(data.error ?? "Gagal mengajukan sesi.");
         return;
       }
-      toast.success("Permintaan sesi diajukan (PENDING_APPROVAL). Menunggu persetujuan Mentor.");
+      toast.success("Permintaan sesi diajukan. Menunggu persetujuan Mentor.");
       setBookingMentorId(null);
       setTopic("");
+      setTab("sessions");
       await loadAll();
     } catch {
       toast.error("Gagal menghubungi server.");
@@ -149,258 +154,283 @@ export function MentoringClient() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-      <div>
-        <Badge className="bg-violet-600 text-white hover:bg-violet-600">
-          Mentoring + Auto-Jitsi Meet + Kalender .ics
-        </Badge>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-          Bimbingan Mentor &amp; Ruang Sesi Jitsi Meet
-        </h1>
-        <p className="text-sm text-slate-600">
-          Setelah Mentor menekan <strong>Approve</strong>, ruang Jitsi Meet unik otomatis dibuat,
-          kalender <code>.ics</code> tersedia, dan tombol <strong>Masuk Sesi</strong> aktif H-10
-          menit sebelum mulai.
-        </p>
+    <div className="flex min-h-screen flex-col bg-white">
+      {/* Header + Tabs */}
+      <div className="border-b border-[#E5E7EB] px-6 pt-3">
+        <div className="pb-3">
+          <h1 className="text-[15px] font-semibold tracking-[-0.015em] text-[#09090B]">
+            Mentoring &amp; Jitsi Meet
+          </h1>
+          <p className="text-xs text-[#71717A]">
+            Ruang Jitsi Meet, kalender .ics, dan 3 pengingat otomatis aktif setelah mentor
+            menyetujui sesi.
+          </p>
+        </div>
+
+        <div className="flex gap-6">
+          <button
+            type="button"
+            onClick={() => setTab("sessions")}
+            className={`relative pb-2.5 text-[13px] font-medium transition ${
+              tab === "sessions" ? "text-[#09090B]" : "text-[#71717A] hover:text-[#09090B]"
+            }`}
+          >
+            Sesi Mentoring ({sessions.length})
+            {tab === "sessions" && (
+              <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#09090B]" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("directory")}
+            className={`relative pb-2.5 text-[13px] font-medium transition ${
+              tab === "directory" ? "text-[#09090B]" : "text-[#71717A] hover:text-[#09090B]"
+            }`}
+          >
+            Direktori Mentor ({mentors.length})
+            {tab === "directory" && (
+              <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#09090B]" />
+            )}
+          </button>
+        </div>
       </div>
 
-      <Tabs defaultValue="sessions">
-        <TabsList>
-          <TabsTrigger value="sessions">Sesi Mentoring ({sessions.length})</TabsTrigger>
-          <TabsTrigger value="directory">Direktori Mentor ({mentors.length})</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="sessions" className="mt-4 space-y-4">
+      {tab === "sessions" ? (
+        <div className="divide-y divide-[#ECEEF2]">
           {loading ? (
-            <p className="text-sm text-slate-500">Memuat jadwal sesi...</p>
+            <p className="p-6 text-xs text-[#71717A]">Memuat jadwal sesi...</p>
           ) : sessions.length === 0 ? (
-            <Card>
-              <CardContent className="py-10 text-center text-sm text-slate-500">
-                Belum ada sesi mentoring. Gunakan <strong>Command Center</strong> atau tab{" "}
-                <strong>Direktori Mentor</strong> untuk mengajukan sesi.
-              </CardContent>
-            </Card>
+            <p className="px-6 py-16 text-center text-sm text-[#71717A]">
+              Belum ada sesi mentoring. Ajukan melalui <strong>Agentic Desk</strong> atau tab{" "}
+              <strong>Direktori Mentor</strong>.
+            </p>
           ) : (
             sessions.map((s) => {
               const joinState = getSessionJoinState(s.scheduledAt, s.durationMinutes);
               return (
-                <Card key={s.id} className="border-slate-200">
-                  <CardHeader className="pb-3">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <CardTitle className="text-base">{s.topic}</CardTitle>
-                        <CardDescription className="text-xs">
-                          Mentor: <strong>{s.mentor.user.fullName}</strong> ({s.mentor.title}) ·
-                          Tim: <strong>{s.team.name}</strong>
-                        </CardDescription>
-                      </div>
-                      <Badge
-                        className={
-                          s.status === "SCHEDULED"
-                            ? "bg-emerald-600 text-white hover:bg-emerald-600"
+                <div key={s.id} className="space-y-3 px-6 py-5 text-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-sm font-semibold text-[#09090B]">{s.topic}</h3>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                            s.status === "SCHEDULED"
+                              ? "bg-[#ECFDF3] text-[#027A48]"
+                              : s.status === "PENDING_APPROVAL"
+                                ? "bg-[#FEF3C7] text-[#92400E]"
+                                : "bg-[#F4F5F7] text-[#71717A]"
+                          }`}
+                        >
+                          {s.status === "SCHEDULED"
+                            ? "Terjadwal"
                             : s.status === "PENDING_APPROVAL"
-                              ? "bg-amber-500 text-white hover:bg-amber-500"
-                              : "bg-slate-200 text-slate-700"
-                        }
-                      >
-                        {s.status}
-                      </Badge>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="space-y-3 text-xs">
-                    <div className="flex flex-wrap items-center gap-4 text-slate-600">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Calendar className="h-3.5 w-3.5 text-indigo-600" />
-                        {formatWIB(s.scheduledAt)} WIB
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <Clock className="h-3.5 w-3.5 text-slate-500" />
-                        {s.durationMinutes} menit
-                      </span>
-                    </div>
-
-                    {s.agenda && <p className="text-slate-600">Agenda: {s.agenda}</p>}
-
-                    {s.jitsiRoomUrl ? (
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50/50 p-3">
-                        <div className="min-w-0">
-                          <p className="font-semibold text-emerald-900">Ruang Jitsi Meet Aktif</p>
-                          <p className="truncate font-mono text-[11px] text-emerald-800">
-                            {s.jitsiRoomUrl}
-                          </p>
-                          <p className="mt-0.5 text-[11px] text-slate-600">{joinState.reason}</p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <a href={`/api/sessions/${s.id}/ics`}>
-                            <Button size="sm" variant="outline" className="gap-1.5">
-                              <Download className="h-3.5 w-3.5" />
-                              Kalender .ics
-                            </Button>
-                          </a>
-                          <a href={s.jitsiRoomUrl} target="_blank" rel="noreferrer">
-                            <Button
-                              size="sm"
-                              className="gap-1.5 bg-emerald-600 hover:bg-emerald-700"
-                              title={joinState.reason}
-                            >
-                              <Video className="h-3.5 w-3.5" />
-                              {joinState.canJoin ? "Masuk Sesi" : "Buka Ruang Jitsi"}
-                            </Button>
-                          </a>
-                        </div>
+                              ? "Menunggu Mentor"
+                              : s.status}
+                        </span>
                       </div>
-                    ) : (
-                      <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-2.5 text-amber-900">
-                        Menunggu persetujuan Mentor (HITL). Tautan Jitsi Meet &amp; pengingat
-                        H-24j/H-1j/H-10m akan otomatis aktif setelah disetujui.
+                      <p className="mt-1 text-[#52525B]">
+                        Mentor <strong className="font-medium text-[#09090B]">{s.mentor.user.fullName}</strong>{" "}
+                        ({s.mentor.title}) · Tim{" "}
+                        <strong className="font-medium text-[#09090B]">{s.team.name}</strong>
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-4 text-[11px] text-[#71717A] tabular-nums">
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="h-3.5 w-3.5" />
+                          {formatWIB(s.scheduledAt)} WIB
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="h-3.5 w-3.5" />
+                          {s.durationMinutes} menit
+                        </span>
+                      </div>
+                    </div>
+
+                    {s.jitsiRoomUrl && (
+                      <div className="flex items-center gap-2">
+                        <a href={`/api/sessions/${s.id}/ics`}>
+                          <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs">
+                            <Download className="h-3.5 w-3.5" />
+                            .ics
+                          </Button>
+                        </a>
+                        <Button
+                          size="sm"
+                          onClick={() => setActiveJitsi({ url: s.jitsiRoomUrl!, topic: s.topic })}
+                          className="h-8 gap-1.5 rounded-full bg-[#0071E3] px-3.5 text-xs font-medium text-white hover:bg-[#0077ED]"
+                          title={joinState.reason}
+                        >
+                          <Video className="h-3.5 w-3.5" />
+                          {joinState.canJoin ? "Masuk Sesi" : "Buka Jitsi"}
+                        </Button>
                       </div>
                     )}
+                  </div>
 
-                    {/* Materi Sesi */}
-                    {s.materials.length > 0 && (
-                      <div className="space-y-1.5 border-t border-slate-100 pt-2.5">
-                        <p className="font-semibold text-slate-800">
-                          Materi Pelatihan dari Mentor ({s.materials.length})
-                        </p>
-                        <div className="grid gap-1.5 sm:grid-cols-2">
-                          {s.materials.map((mat) => (
-                            <a
-                              key={mat.id}
-                              href={mat.fileUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="flex items-center justify-between rounded-md border border-slate-200 bg-white px-2.5 py-2 hover:border-indigo-300"
-                            >
-                              <span className="flex items-center gap-1.5 font-medium text-indigo-700">
-                                <FileText className="h-3.5 w-3.5 shrink-0" />
-                                {mat.title}
-                              </span>
-                              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                            </a>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
+                  {s.agenda && <p className="text-[#52525B]">Agenda: {s.agenda}</p>}
+                  {s.mentorNote && (
+                    <p className="text-[#52525B]">
+                      Catatan mentor: <span className="text-[#09090B]">{s.mentorNote}</span>
+                    </p>
+                  )}
+
+                  {s.jitsiRoomUrl ? (
+                    <div className="space-y-1.5">
+                      <p className="font-mono text-[11px] text-[#71717A]">{s.jitsiRoomUrl}</p>
+                      <ReminderTimeline reminders={s.reminders} />
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[#92400E]">
+                      Menunggu persetujuan mentor. Ruang Jitsi Meet dan pengingat otomatis akan
+                      dibuat setelah disetujui.
+                    </p>
+                  )}
+
+                  {s.materials.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <span className="text-[11px] font-medium text-[#71717A]">Materi:</span>
+                      {s.materials.map((mat) => (
+                        <a
+                          key={mat.id}
+                          href={mat.fileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-[#FAFAFB] px-2.5 py-1 text-[11px] font-medium text-[#09090B] hover:border-[#0052FF] hover:text-[#0052FF]"
+                        >
+                          <FileText className="h-3 w-3" />
+                          {mat.title}
+                          <ExternalLink className="h-3 w-3 text-[#A1A1AA]" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
               );
             })
           )}
-        </TabsContent>
+        </div>
+      ) : (
+        <div className="grid divide-y divide-[#ECEEF2] md:grid-cols-2 md:divide-x">
+          {mentors.map((m) => (
+            <div key={m.mentorId} className="space-y-3 p-6 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#09090B]">{m.fullName}</h3>
+                  <p className="text-[#71717A]">
+                    {m.title} · {m.organization}
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1 font-mono text-xs font-medium text-[#09090B]">
+                  <Star className="h-3.5 w-3.5 fill-[#09090B] text-[#09090B]" />
+                  {m.rating.toFixed(1)}
+                </span>
+              </div>
 
-        <TabsContent value="directory" className="mt-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            {mentors.map((m) => (
-              <Card key={m.mentorId} className="border-slate-200">
-                <CardHeader className="pb-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <CardTitle className="flex items-center gap-2 text-base">
-                        <GraduationCap className="h-4 w-4 text-violet-600" />
-                        {m.fullName}
-                      </CardTitle>
-                      <CardDescription className="text-xs">
-                        {m.title} · {m.organization}
-                      </CardDescription>
-                    </div>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">
-                      <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
-                      {m.rating.toFixed(1)}
-                    </span>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3 text-xs">
-                  <p className="text-slate-600">{m.bio}</p>
-                  <div className="flex flex-wrap gap-1">
-                    {m.expertiseTags.map((tag) => (
-                      <Badge key={tag} variant="secondary" className="text-[10px]">
-                        {tag}
-                      </Badge>
-                    ))}
-                  </div>
+              <p className="leading-relaxed text-[#52525B]">{m.bio}</p>
 
-                  {bookingMentorId === m.mentorId ? (
-                    <form
-                      onSubmit={(e) => handleBook(e, m.mentorId)}
-                      className="space-y-2.5 rounded-lg border border-indigo-200 bg-indigo-50/40 p-3"
+              <div className="flex flex-wrap gap-1.5">
+                {m.expertiseTags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded bg-[#F4F5F7] px-2 py-0.5 text-[11px] text-[#52525B]"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+
+              {bookingMentorId === m.mentorId ? (
+                <form
+                  onSubmit={(e) => handleBook(e, m.mentorId)}
+                  className="space-y-2.5 rounded-lg border border-[#E5E7EB] bg-[#FAFAFB] p-3.5"
+                >
+                  <div className="space-y-1">
+                    <Label className="text-[11px]">Tim</Label>
+                    <select
+                      value={selectedTeamId}
+                      onChange={(e) => setSelectedTeamId(e.target.value)}
+                      className="flex h-8 w-full rounded-md border border-[#D4D4D8] bg-white px-2 text-xs"
+                      required
                     >
-                      <div className="space-y-1">
-                        <Label className="text-xs">Pilih Tim</Label>
-                        <select
-                          value={selectedTeamId}
-                          onChange={(e) => setSelectedTeamId(e.target.value)}
-                          className="flex h-8 w-full rounded-md border border-input bg-white px-2 text-xs"
-                          required
-                        >
-                          {teams.length === 0 ? (
-                            <option value="">Belum ada tim</option>
-                          ) : (
-                            teams.map((t) => (
-                              <option key={t.id} value={t.id}>
-                                {t.name}
-                              </option>
-                            ))
-                          )}
-                        </select>
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">Topik Bimbingan</Label>
-                        <Input
-                          value={topic}
-                          onChange={(e) => setTopic(e.target.value)}
-                          placeholder="Contoh: Validasi model bisnis & pitch deck"
-                          className="h-8 bg-white text-xs"
-                          required
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">Slot Kosong Tersedia</Label>
-                        <select
-                          value={selectedSlot}
-                          onChange={(e) => setSelectedSlot(e.target.value)}
-                          className="flex h-8 w-full rounded-md border border-input bg-white px-2 text-xs"
-                        >
-                          {m.availableSlots.map((slot) => (
-                            <option key={slot} value={slot}>
-                              {formatWIB(slot)} WIB
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setBookingMentorId(null)}
-                        >
-                          Batal
-                        </Button>
-                        <Button type="submit" size="sm" disabled={submitting}>
-                          {submitting ? "Mengajukan..." : "Ajukan Sesi"}
-                        </Button>
-                      </div>
-                    </form>
-                  ) : (
+                      {teams.length === 0 ? (
+                        <option value="">Belum ada tim</option>
+                      ) : (
+                        teams.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px]">Topik</Label>
+                    <Input
+                      value={topic}
+                      onChange={(e) => setTopic(e.target.value)}
+                      placeholder="Validasi model bisnis & pitch deck"
+                      className="h-8 bg-white text-xs"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[11px]">Slot Kosong</Label>
+                    <select
+                      value={selectedSlot}
+                      onChange={(e) => setSelectedSlot(e.target.value)}
+                      className="flex h-8 w-full rounded-md border border-[#D4D4D8] bg-white px-2 text-xs"
+                    >
+                      {m.availableSlots.map((slot) => (
+                        <option key={slot} value={slot}>
+                          {formatWIB(slot)} WIB
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex justify-end gap-2">
                     <Button
+                      type="button"
                       size="sm"
-                      variant="outline"
-                      className="w-full gap-1.5"
-                      onClick={() => {
-                        setBookingMentorId(m.mentorId);
-                        setSelectedSlot(m.availableSlots[0] ?? "");
-                      }}
+                      variant="ghost"
+                      onClick={() => setBookingMentorId(null)}
+                      className="h-8 text-xs"
                     >
-                      <CalendarPlus className="h-3.5 w-3.5" />
-                      Ajukan Sesi Bimbingan ({m.availableSlots.length} slot kosong)
+                      Batal
                     </Button>
-                  )}
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </TabsContent>
-      </Tabs>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={submitting}
+                      className="h-8 rounded-full bg-[#0071E3] px-3.5 text-xs text-white hover:bg-[#0077ED]"
+                    >
+                      {submitting ? "Mengajukan..." : "Ajukan Sesi"}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1.5 text-xs"
+                  onClick={() => {
+                    setBookingMentorId(m.mentorId);
+                    setSelectedSlot(m.availableSlots[0] ?? "");
+                  }}
+                >
+                  <CalendarPlus className="h-3.5 w-3.5" />
+                  Ajukan sesi ({m.availableSlots.length} slot tersedia)
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <JitsiRoomModal
+        roomUrl={activeJitsi?.url ?? null}
+        topic={activeJitsi?.topic ?? "Sesi Mentoring"}
+        onClose={() => setActiveJitsi(null)}
+      />
     </div>
   );
 }

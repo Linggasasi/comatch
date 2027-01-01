@@ -2,24 +2,20 @@
 
 import { useState } from "react";
 import {
-  CheckCircle2,
+  Check,
   Code2,
   ExternalLink,
   Loader2,
   Palette,
   Plus,
-  Sparkles,
   Trash2,
   TrendingUp,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Progress } from "@/components/ui/progress";
 import type { PortfolioLinkItem, ValidatedSkillsPayload } from "@/lib/ai/types";
 
 interface InitialProfileData {
@@ -38,26 +34,26 @@ interface InitialProfileData {
   validatedSkills: ValidatedSkillsPayload | null;
 }
 
-const ROLE_CARDS = [
+const ROLE_OPTIONS = [
   {
     id: "HACKER" as const,
     title: "Hacker",
-    subtitle: "Teknis / Software & AI Engineer",
-    desc: "Repositori GitHub/GitLab, arsitektur web/mobile, ML, atau IoT.",
+    subtitle: "Software & AI Engineer",
+    desc: "GitHub/GitLab, arsitektur sistem, web/mobile, ML.",
     icon: Code2,
   },
   {
     id: "HIPSTER" as const,
     title: "Hipster",
-    subtitle: "Desainer / UI-UX & Kreatif",
-    desc: "Prototipe Figma, studi kasus UX, Behance/Dribbble, design system.",
+    subtitle: "Product & UI/UX Designer",
+    desc: "Figma, riset pengguna, Behance/Dribbble, design system.",
     icon: Palette,
   },
   {
     id: "HUSTLER" as const,
     title: "Hustler",
-    subtitle: "Bisnis / Strategi & Pitching",
-    desc: "Proposal bisnis, pitch deck, riset pasar, dan proyeksi keuangan.",
+    subtitle: "Business & Strategy",
+    desc: "Proposal bisnis, pitch deck, riset pasar, keuangan.",
     icon: TrendingUp,
   },
 ];
@@ -147,7 +143,7 @@ export function OnboardingForm({ initial }: { initial: InitialProfileData }) {
         toast.error(data.error ?? "Gagal menyimpan profil.");
         return;
       }
-      toast.success("Profil 3H berhasil disimpan!");
+      toast.success("Profil 3H disimpan.");
     } catch {
       toast.error("Gagal menghubungi server.");
     } finally {
@@ -181,7 +177,7 @@ export function OnboardingForm({ initial }: { initial: InitialProfileData }) {
       if (typeof data.skillScore === "number") setSkillScore(data.skillScore);
       if (data.validationStatus) setValidationStatus(data.validationStatus);
       if (data.validatedSkills) setValidatedSkills(data.validatedSkills);
-      toast.success("Agen AI selesai mengekstrak Skill Vector dari portofolio Anda!");
+      toast.success("Skill vector berhasil diekstrak dari portofolio.");
     } catch {
       toast.error("Gagal menghubungi agen validasi.");
     } finally {
@@ -190,33 +186,49 @@ export function OnboardingForm({ initial }: { initial: InitialProfileData }) {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-      <div>
-        <Badge className="bg-indigo-600 text-white hover:bg-indigo-600">
-          Framework Peran 3H + Validasi AI
-        </Badge>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-          Onboarding Profil &amp; Portofolio 3H
-        </h1>
-        <p className="text-sm text-slate-600">
-          Lengkapi identitas peran Anda (Hacker, Hipster, atau Hustler) lalu jalankan tool{" "}
-          <code>validate_portfolio</code> agar Agen AI mengekstrak <em>skill vector</em> untuk
-          Smart Matchmaking.
-        </p>
+    <div className="flex min-h-screen flex-col bg-white">
+      {/* Compact Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] px-6 py-3">
+        <div>
+          <h1 className="text-[15px] font-semibold tracking-[-0.015em] text-[#09090B]">
+            Profil 3H &amp; Portofolio
+          </h1>
+          <p className="text-xs text-[#71717A]">
+            Data profil dan hasil validasi skill vector digunakan langsung oleh mesin matchmaking.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleValidateAI}
+            disabled={validating}
+            className="h-8 gap-1.5 border-[#D4D4D8] text-xs font-medium text-[#09090B]"
+          >
+            {validating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {validating ? "Memvalidasi..." : "Validasi Portofolio AI"}
+          </Button>
+        </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Form Profil (Left) */}
-        <form onSubmit={handleSave} className="space-y-6 lg:col-span-7">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">1. Pilih Peran Utama 3H</CardTitle>
-              <CardDescription className="text-xs">
-                Digunakan oleh Hybrid Smart Matchmaking untuk menyeimbangkan komposisi tim.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-3 sm:grid-cols-3">
-              {ROLE_CARDS.map((card) => {
+      {/* Split Settings Layout */}
+      <div className="grid flex-1 lg:grid-cols-12">
+        {/* Left: Clean Settings Form */}
+        <form
+          onSubmit={handleSave}
+          className="divide-y divide-[#ECEEF2] border-b border-[#E5E7EB] lg:col-span-8 lg:border-r lg:border-b-0"
+        >
+          {/* Role 3H Selector */}
+          <div className="space-y-3 p-6">
+            <div>
+              <h2 className="text-sm font-semibold text-[#09090B]">Peran Utama 3H</h2>
+              <p className="text-xs text-[#71717A]">
+                Pilih peran yang paling sesuai dengan kontribusi inti Anda dalam tim.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {ROLE_OPTIONS.map((card) => {
                 const Icon = card.icon;
                 const selected = role3h === card.id;
                 return (
@@ -226,132 +238,147 @@ export function OnboardingForm({ initial }: { initial: InitialProfileData }) {
                     onClick={() => setRole3h(card.id)}
                     className={`rounded-xl border p-3.5 text-left transition ${
                       selected
-                        ? "border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600/20"
-                        : "border-slate-200 bg-white hover:border-slate-300"
+                        ? "border-[#0071E3] bg-[#F5F9FF] ring-1 ring-[#0071E3]"
+                        : "border-[#E5E5EA] bg-white hover:border-[#D2D2D7]"
                     }`}
                   >
-                    <Icon
-                      className={`h-5 w-5 ${selected ? "text-indigo-600" : "text-slate-500"}`}
-                    />
-                    <p className="mt-2 text-sm font-bold text-slate-900">{card.title}</p>
-                    <p className="text-[11px] font-medium text-indigo-700">{card.subtitle}</p>
-                    <p className="mt-1 text-[11px] text-slate-600">{card.desc}</p>
+                    <div className="flex items-center justify-between">
+                      <Icon className={`h-4 w-4 ${selected ? "text-[#0071E3]" : "text-[#6E6E73]"}`} />
+                      {selected && <Check className="h-4 w-4 text-[#0071E3]" />}
+                    </div>
+                    <p className="mt-2.5 text-sm font-semibold text-[#09090B]">{card.title}</p>
+                    <p className="text-xs text-[#52525B]">{card.subtitle}</p>
+                    <p className="mt-1 text-[11px] leading-snug text-[#71717A]">{card.desc}</p>
                   </button>
                 );
               })}
-            </CardContent>
-          </Card>
+            </div>
+          </div>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">2. Identitas &amp; Minat Kompetisi</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label>Nama Lengkap</Label>
-                  <Input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Jurusan</Label>
-                  <Input
-                    value={major}
-                    onChange={(e) => setMajor(e.target.value)}
-                    placeholder="Contoh: Ilmu Komputer"
-                  />
-                </div>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label>Universitas / Kampus</Label>
-                  <Input
-                    value={university}
-                    onChange={(e) => setUniversity(e.target.value)}
-                    placeholder="Contoh: Universitas Cakrawala Nusantara"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Headline Singkat</Label>
-                  <Input
-                    value={headline}
-                    onChange={(e) => setHeadline(e.target.value)}
-                    placeholder="Contoh: Full-stack Next.js & AI Engineer"
-                  />
-                </div>
-              </div>
+          {/* Identity Fields */}
+          <div className="space-y-4 p-6">
+            <h2 className="text-sm font-semibold text-[#09090B]">Identitas &amp; Domain Minat</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label>Bio Ringkas</Label>
-                <Textarea
-                  rows={2}
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
-                  placeholder="Ceritakan pengalaman lomba atau proyek terbaik Anda..."
+                <Label className="text-xs font-medium text-[#3F3F46]">Nama Lengkap</Label>
+                <Input
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  required
+                  className="h-9 text-sm"
                 />
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label>Tautan CV (opsional)</Label>
-                  <Input
-                    type="url"
-                    value={cvUrl}
-                    onChange={(e) => setCvUrl(e.target.value)}
-                    placeholder="https://docs.example/cv.pdf"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Tautan LinkedIn (opsional)</Label>
-                  <Input
-                    type="url"
-                    value={linkedinUrl}
-                    onChange={(e) => setLinkedinUrl(e.target.value)}
-                    placeholder="https://linkedin.com/in/..."
-                  />
-                </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium text-[#3F3F46]">Jurusan</Label>
+                <Input
+                  value={major}
+                  onChange={(e) => setMajor(e.target.value)}
+                  placeholder="Ilmu Komputer"
+                  className="h-9 text-sm"
+                />
               </div>
               <div className="space-y-1.5">
-                <Label>Minat Domain Lomba</Label>
-                <div className="flex flex-wrap gap-1.5">
-                  {INTEREST_OPTIONS.map((tag) => {
-                    const active = interests.includes(tag);
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => toggleInterest(tag)}
-                        className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                          active
-                            ? "border-indigo-600 bg-indigo-600 text-white"
-                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                        }`}
-                      >
-                        #{tag}
-                      </button>
-                    );
-                  })}
-                </div>
+                <Label className="text-xs font-medium text-[#3F3F46]">Universitas / Kampus</Label>
+                <Input
+                  value={university}
+                  onChange={(e) => setUniversity(e.target.value)}
+                  placeholder="Universitas Cakrawala Nusantara"
+                  className="h-9 text-sm"
+                />
               </div>
-            </CardContent>
-          </Card>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium text-[#3F3F46]">Headline</Label>
+                <Input
+                  value={headline}
+                  onChange={(e) => setHeadline(e.target.value)}
+                  placeholder="Full-stack Next.js & AI Engineer"
+                  className="h-9 text-sm"
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium text-[#3F3F46]">Bio Ringkas</Label>
+              <Textarea
+                rows={2}
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                placeholder="Ringkasan pengalaman proyek atau kompetisi..."
+                className="text-sm"
+              />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium text-[#3F3F46]">Tautan CV</Label>
+                <Input
+                  type="url"
+                  value={cvUrl}
+                  onChange={(e) => setCvUrl(e.target.value)}
+                  placeholder="https://docs.example/cv.pdf"
+                  className="h-9 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium text-[#3F3F46]">LinkedIn</Label>
+                <Input
+                  type="url"
+                  value={linkedinUrl}
+                  onChange={(e) => setLinkedinUrl(e.target.value)}
+                  placeholder="https://linkedin.com/in/..."
+                  className="h-9 text-sm"
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs font-medium text-[#3F3F46]">Domain Kompetisi</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {INTEREST_OPTIONS.map((tag) => {
+                  const active = interests.includes(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => toggleInterest(tag)}
+                      className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                        active
+                          ? "border-[#09090B] bg-[#09090B] text-white"
+                          : "border-[#E5E7EB] bg-white text-[#52525B] hover:border-[#A1A1AA] hover:text-[#09090B]"
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
 
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          {/* Portfolio Links */}
+          <div className="space-y-3 p-6">
+            <div className="flex items-center justify-between">
               <div>
-                <CardTitle className="text-base">3. Tautan Portofolio 3H</CardTitle>
-                <CardDescription className="text-xs">
-                  Tambahkan GitHub, Figma, Behance, Proposal, atau Pitch Deck untuk divalidasi AI.
-                </CardDescription>
+                <h2 className="text-sm font-semibold text-[#09090B]">Tautan Portofolio</h2>
+                <p className="text-xs text-[#71717A]">
+                  GitHub, Figma, Behance, Proposal, atau Pitch Deck untuk ekstraksi skill.
+                </p>
               </div>
-              <Button type="button" variant="outline" size="sm" onClick={addLink} className="gap-1">
-                <Plus className="h-3.5 w-3.5" /> Tambah
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={addLink}
+                className="h-8 gap-1 text-xs"
+              >
+                <Plus className="h-3.5 w-3.5" /> Tambah tautan
               </Button>
-            </CardHeader>
-            <CardContent className="space-y-3">
+            </div>
+
+            <div className="space-y-2">
               {links.map((item, idx) => (
-                <div key={idx} className="grid gap-2 rounded-lg border border-slate-200 p-2.5 sm:grid-cols-12">
+                <div key={idx} className="grid gap-2 sm:grid-cols-12">
                   <select
                     value={item.type}
                     onChange={(e) => updateLink(idx, "type", e.target.value)}
-                    className="h-9 rounded-md border border-input bg-background px-2 text-xs sm:col-span-3"
+                    className="h-9 rounded-md border border-[#D4D4D8] bg-white px-2 text-xs sm:col-span-3"
                   >
                     <option value="github">GitHub</option>
                     <option value="figma">Figma</option>
@@ -362,151 +389,122 @@ export function OnboardingForm({ initial }: { initial: InitialProfileData }) {
                     <option value="other">Lainnya</option>
                   </select>
                   <Input
-                    placeholder="Label (mis. Proposal Fintech)"
+                    placeholder="Label karya"
                     value={item.label}
                     onChange={(e) => updateLink(idx, "label", e.target.value)}
-                    className="text-xs sm:col-span-4"
+                    className="h-9 text-xs sm:col-span-4"
                   />
                   <Input
                     placeholder="https://..."
                     value={item.url}
                     onChange={(e) => updateLink(idx, "url", e.target.value)}
-                    className="text-xs sm:col-span-4"
+                    className="h-9 text-xs sm:col-span-4"
                   />
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
                     onClick={() => removeLink(idx)}
-                    className="sm:col-span-1"
+                    className="h-9 w-9 text-[#A1A1AA] hover:text-[#DC2626] sm:col-span-1"
                   >
-                    <Trash2 className="h-4 w-4 text-rose-500" />
+                    <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
               ))}
+            </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-                <Button type="submit" variant="outline" disabled={saving}>
-                  {saving ? "Menyimpan..." : "Simpan Profil"}
-                </Button>
-                <Button
-                  type="button"
-                  onClick={handleValidateAI}
-                  disabled={validating}
-                  className="gap-1.5 bg-indigo-600 hover:bg-indigo-700"
-                >
-                  {validating ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Memvalidasi dengan Agen AI...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-4 w-4" />
-                      Validasi Portofolio (AI Tool)
-                    </>
-                  )}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+            <div className="flex items-center justify-end gap-2 pt-3">
+              <Button
+                type="submit"
+                disabled={saving}
+                className="h-9 rounded-full bg-[#0071E3] px-5 text-xs font-medium text-white hover:bg-[#0077ED]"
+              >
+                {saving ? "Menyimpan..." : "Simpan Perubahan"}
+              </Button>
+            </div>
+          </div>
         </form>
 
-        {/* Right: Hasil Skill Vector AI */}
-        <div className="space-y-4 lg:col-span-5">
-          <Card className="border-indigo-200 bg-white">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Sparkles className="h-4 w-4 text-indigo-600" />
-                  AI Validated Skill Vector
-                </CardTitle>
-                <Badge
-                  className={
-                    validationStatus === "VALIDATED"
-                      ? "bg-emerald-600 text-white hover:bg-emerald-600"
-                      : "bg-slate-200 text-slate-700"
-                  }
-                >
-                  {validationStatus}
-                </Badge>
-              </div>
-              <CardDescription className="text-xs">
-                Hasil ekstraksi tool <code>validate_portfolio(userId, role3H, portfolioLinks)</code>.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-center justify-between rounded-xl bg-indigo-50 p-4">
-                <div>
-                  <p className="text-xs font-medium text-indigo-700">Skor Kesiapan 3H</p>
-                  <p className="text-3xl font-extrabold text-indigo-950">{skillScore}/100</p>
-                </div>
-                <CheckCircle2
-                  className={`h-10 w-10 ${
-                    validationStatus === "VALIDATED" ? "text-emerald-600" : "text-slate-300"
-                  }`}
-                />
-              </div>
+        {/* Right Rail: Skill Vector Panel */}
+        <aside className="bg-[#FAFAFB] p-6 lg:col-span-4">
+          <div className="sticky top-6 space-y-5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#09090B]">Skill Vector AI</h2>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                  validationStatus === "VALIDATED"
+                    ? "bg-[#ECFDF3] text-[#027A48]"
+                    : "bg-[#F4F5F7] text-[#71717A]"
+                }`}
+              >
+                {validationStatus === "VALIDATED" ? "Tervalidasi" : validationStatus}
+              </span>
+            </div>
 
-              {validatedSkills && validatedSkills.skills.length > 0 ? (
-                <>
-                  <p className="text-xs leading-relaxed text-slate-600">{validatedSkills.summary}</p>
-                  <div className="space-y-2.5">
-                    {validatedSkills.skills.map((sk) => (
-                      <div key={sk.name} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-medium text-slate-800">{sk.name}</span>
-                          <span className="font-mono font-semibold text-indigo-700">
-                            {sk.score}/100
-                          </span>
-                        </div>
-                        <Progress value={sk.score} className="h-2" />
+            <div className="rounded-lg border border-[#E5E7EB] bg-white p-4">
+              <p className="text-xs text-[#71717A]">Skor kesiapan agregat</p>
+              <p className="mt-1 text-3xl font-semibold tracking-tight text-[#09090B] tabular-nums">
+                {skillScore}
+                <span className="text-base font-normal text-[#A1A1AA]"> / 100</span>
+              </p>
+            </div>
+
+            {validatedSkills && validatedSkills.skills.length > 0 ? (
+              <div className="space-y-4">
+                <p className="text-xs leading-relaxed text-[#52525B]">{validatedSkills.summary}</p>
+                <div className="space-y-3">
+                  {validatedSkills.skills.map((sk) => (
+                    <div key={sk.name} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-[#09090B]">{sk.name}</span>
+                        <span className="font-mono text-[11px] text-[#52525B] tabular-nums">
+                          {sk.score}
+                        </span>
                       </div>
-                    ))}
-                  </div>
-
-                  {validatedSkills.strengths.length > 0 && (
-                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-3 text-xs">
-                      <p className="font-semibold text-emerald-900">Keunggulan Utama</p>
-                      <p className="mt-0.5 text-emerald-800">
-                        {validatedSkills.strengths.join(" · ")}
-                      </p>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E5E7EB]">
+                        <div className="h-full bg-[#09090B]" style={{ width: `${sk.score}%` }} />
+                      </div>
                     </div>
-                  )}
-
-                  <p className="font-mono text-[10px] text-slate-400">
-                    Validator: {validatedSkills.validatedBy} ({validatedSkills.model})
-                  </p>
-                </>
-              ) : (
-                <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
-                  Belum divalidasi. Klik tombol <strong>Validasi Portofolio (AI Tool)</strong> untuk
-                  mengekstrak skill vector Anda.
-                </div>
-              )}
-
-              {cleanLinks().length > 0 && (
-                <div className="space-y-1.5 border-t border-slate-100 pt-3">
-                  <p className="text-xs font-semibold text-slate-700">Tautan Tersimpan</p>
-                  {cleanLinks().map((l, idx) => (
-                    <a
-                      key={idx}
-                      href={l.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between rounded-md bg-slate-50 px-2.5 py-1.5 text-xs text-indigo-700 hover:bg-indigo-50"
-                    >
-                      <span>
-                        [{l.type}] {l.label}
-                      </span>
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
                   ))}
                 </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+
+                {validatedSkills.strengths.length > 0 && (
+                  <div className="border-t border-[#E5E7EB] pt-3 text-xs">
+                    <p className="font-medium text-[#09090B]">Keunggulan utama</p>
+                    <p className="mt-0.5 text-[#52525B]">{validatedSkills.strengths.join(" · ")}</p>
+                  </div>
+                )}
+
+                <p className="font-mono text-[10px] text-[#A1A1AA]">
+                  {validatedSkills.validatedBy} ({validatedSkills.model})
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-[#71717A]">
+                Belum divalidasi. Klik <strong>Validasi Portofolio AI</strong> di kanan atas untuk
+                mengekstrak skill vector Anda.
+              </p>
+            )}
+
+            {cleanLinks().length > 0 && (
+              <div className="space-y-1.5 border-t border-[#E5E7EB] pt-4">
+                <p className="text-xs font-medium text-[#09090B]">Tautan aktif</p>
+                {cleanLinks().map((l, idx) => (
+                  <a
+                    key={idx}
+                    href={l.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center justify-between rounded-md py-1 text-xs text-[#52525B] hover:text-[#0052FF]"
+                  >
+                    <span className="truncate">{l.label}</span>
+                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+        </aside>
       </div>
     </div>
   );

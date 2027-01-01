@@ -544,16 +544,36 @@ export async function toolProposeMentorshipSession(params: {
 }): Promise<{ approval: SerializedApproval; status: "AWAITING_APPROVAL" }> {
   const mentor = await prisma.mentor.findUnique({
     where: { id: params.mentorId },
-    include: { user: true },
+    include: {
+      user: true,
+      sessions: {
+        where: {
+          status: { in: ["PENDING_APPROVAL", "SCHEDULED"] },
+          scheduledAt: { gte: new Date() },
+        },
+        select: { scheduledAt: true },
+      },
+    },
   });
   if (!mentor) {
     throw new Error(`Mentor dengan ID ${params.mentorId} tidak ditemukan.`);
   }
 
+  const openSlots = computeOpenSlots(
+    mentor.availabilitySchedule,
+    mentor.sessions.map((s) => s.scheduledAt),
+    mentor.sessionDurationMinutes,
+  );
+
   const parsedDate = new Date(params.scheduledAt);
   const validDate = Number.isNaN(parsedDate.getTime())
-    ? new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
+    ? openSlots[0]
+      ? new Date(openSlots[0])
+      : new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
     : parsedDate;
+
+  const chosenIso = validDate.toISOString();
+  const availableSlots = Array.from(new Set([chosenIso, ...openSlots])).slice(0, 5);
 
   const payload: ScheduleMentorshipPayload = {
     teamId: params.teamId,
@@ -567,7 +587,8 @@ export async function toolProposeMentorshipSession(params: {
     agenda:
       params.agenda ??
       "Validasi ide, pembagian peran 3H, review proposal, dan strategi pitching lomba.",
-    scheduledAt: validDate.toISOString(),
+    scheduledAt: chosenIso,
+    availableSlots,
     durationMinutes: mentor.sessionDurationMinutes,
   };
 

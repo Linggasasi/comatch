@@ -11,7 +11,7 @@ export default async function MentorPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="flex min-h-screen flex-col bg-white md:flex-row">
       <AppNav
         user={{
           id: user.id,
@@ -21,7 +21,7 @@ export default async function MentorPage() {
           isDemo: user.isDemo,
         }}
       />
-      <main>
+      <main className="min-w-0 flex-1">
         <MentorPortalClient mentorName={user.fullName} />
       </main>
     </div>

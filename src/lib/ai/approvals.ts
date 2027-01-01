@@ -45,15 +45,31 @@ async function enqueueSessionReminders(params: {
   }
 }
 
+export interface ApprovalOverrides {
+  teamName?: string;
+  competitionName?: string;
+  topic?: string;
+  agenda?: string;
+  scheduledAt?: string;
+  milestones?: Array<{
+    title: string;
+    description: string;
+    dueDate: string;
+    orderIndex: number;
+  }>;
+}
+
 /**
  * Eksekusi keputusan HITL Approval Gate pada `agent_approvals`.
  * Hanya di sini aksi permanen (lock team, ajukan sesi mentor, simpan milestone) dilakukan!
+ * Mendukung kustomisasi manusia (`overrides`) sebelum persetujuan dieksekusi.
  */
 export async function decideApproval(params: {
   approvalId: string;
   decision: "APPROVED" | "REJECTED";
   decidedByUserId: string;
   note?: string;
+  overrides?: ApprovalOverrides;
 }) {
   const approval = await prisma.agentApproval.findUnique({
     where: { id: params.approvalId },
@@ -68,10 +84,18 @@ export async function decideApproval(params: {
   }
 
   let createdResource: Record<string, unknown> | null = null;
+  let finalPayload: unknown = approval.payload;
 
   if (params.decision === "APPROVED") {
     if (approval.actionType === "LOCK_TEAM") {
-      const payload = approval.payload as unknown as LockTeamPayload;
+      const basePayload = approval.payload as unknown as LockTeamPayload;
+      const payload: LockTeamPayload = {
+        ...basePayload,
+        teamName: params.overrides?.teamName?.trim() || basePayload.teamName,
+        competitionName:
+          params.overrides?.competitionName?.trim() || basePayload.competitionName,
+      };
+      finalPayload = payload;
       const team = await prisma.team.create({
         data: {
           name: payload.teamName,
@@ -134,7 +158,17 @@ export async function decideApproval(params: {
 
       createdResource = { type: "team", id: team.id, name: team.name };
     } else if (approval.actionType === "SCHEDULE_MENTORSHIP") {
-      const payload = approval.payload as unknown as ScheduleMentorshipPayload;
+      const basePayload = approval.payload as unknown as ScheduleMentorshipPayload;
+      const payload: ScheduleMentorshipPayload = {
+        ...basePayload,
+        topic: params.overrides?.topic?.trim() || basePayload.topic,
+        agenda: params.overrides?.agenda?.trim() || basePayload.agenda,
+        scheduledAt:
+          params.overrides?.scheduledAt && !Number.isNaN(new Date(params.overrides.scheduledAt).getTime())
+            ? new Date(params.overrides.scheduledAt).toISOString()
+            : basePayload.scheduledAt,
+      };
+      finalPayload = payload;
 
       // Cari teamId: dari payload → tim milik agentRun → tim terbaru milik user
       let teamId = payload.teamId;
@@ -214,7 +248,24 @@ export async function decideApproval(params: {
         mentorName: session.mentor.user.fullName,
       };
     } else if (approval.actionType === "SAVE_MILESTONES") {
-      const payload = approval.payload as unknown as SaveMilestonesPayload;
+      const basePayload = approval.payload as unknown as SaveMilestonesPayload;
+      const payload: SaveMilestonesPayload = {
+        ...basePayload,
+        competitionName:
+          params.overrides?.competitionName?.trim() || basePayload.competitionName,
+        milestones:
+          params.overrides?.milestones && params.overrides.milestones.length > 0
+            ? params.overrides.milestones.map((m, idx) => ({
+                title: m.title.trim() || basePayload.milestones[idx]?.title || `Tahap ${idx + 1}`,
+                description: m.description.trim(),
+                dueDate: !Number.isNaN(new Date(m.dueDate).getTime())
+                  ? new Date(m.dueDate).toISOString()
+                  : (basePayload.milestones[idx]?.dueDate ?? new Date().toISOString()),
+                orderIndex: idx,
+              }))
+            : basePayload.milestones,
+      };
+      finalPayload = payload;
 
       let teamId = payload.teamId;
       if (!teamId) {
@@ -317,6 +368,7 @@ export async function decideApproval(params: {
     where: { id: approval.id },
     data: {
       status: params.decision as ApprovalStatus,
+      payload: finalPayload as Prisma.InputJsonValue,
       decidedById: params.decidedByUserId,
       decidedAt: new Date(),
       decisionNote: params.note,

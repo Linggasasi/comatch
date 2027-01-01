@@ -22,6 +22,7 @@ export interface ToolLogEntry {
   tool?: string;
   args?: Record<string, unknown>;
   result?: unknown;
+  durationMs?: number;
   summary: string;
 }
 
@@ -89,6 +90,7 @@ export interface ScheduleMentorshipPayload {
   topic: string;
   agenda: string;
   scheduledAt: string; // ISO
+  availableSlots?: string[];
   durationMinutes: number;
 }
 

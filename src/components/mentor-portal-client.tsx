@@ -3,23 +3,25 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Calendar,
-  CheckCircle2,
+  Check,
   Clock,
   Download,
   ExternalLink,
   FilePlus2,
   FileText,
   Loader2,
-  ShieldCheck,
   Video,
-  XCircle,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  JitsiRoomModal,
+  ReminderTimeline,
+  type SessionReminderItem,
+} from "@/components/jitsi-room-modal";
 
 interface MentorSessionItem {
   id: string;
@@ -45,6 +47,7 @@ interface MentorSessionItem {
     fileUrl: string;
     description: string | null;
   }>;
+  reminders?: SessionReminderItem[];
 }
 
 function formatWIB(iso: string) {
@@ -59,6 +62,8 @@ export function MentorPortalClient({ mentorName }: { mentorName: string }) {
   const [sessions, setSessions] = useState<MentorSessionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [notesBySession, setNotesBySession] = useState<Record<string, string>>({});
+  const [activeJitsi, setActiveJitsi] = useState<{ url: string; topic: string } | null>(null);
 
   const [materialSessionId, setMaterialSessionId] = useState<string | null>(null);
   const [matTitle, setMatTitle] = useState("");
@@ -79,7 +84,7 @@ export function MentorPortalClient({ mentorName }: { mentorName: string }) {
   }, []);
 
   useEffect(() => {
-    loadSessions();
+    void loadSessions();
   }, [loadSessions]);
 
   const handleDecision = async (sessionId: string, decision: "APPROVE" | "REJECT") => {
@@ -88,18 +93,19 @@ export function MentorPortalClient({ mentorName }: { mentorName: string }) {
       const res = await fetch(`/api/sessions/${sessionId}/decision`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision }),
+        body: JSON.stringify({
+          decision,
+          mentorNote: notesBySession[sessionId]?.trim() || undefined,
+        }),
       });
-      const data = (await res.json()) as { error?: string; session?: { jitsiRoomUrl?: string } };
+      const data = (await res.json()) as { error?: string };
       if (!res.ok) {
         toast.error(data.error ?? "Gagal memproses keputusan.");
         return;
       }
 
       if (decision === "APPROVE") {
-        toast.success(
-          `Sesi disetujui! Ruang Jitsi Meet unik, file .ics, dan 3 pengingat otomatis (H-24j/H-1j/H-10m) telah aktif.`,
-        );
+        toast.success("Sesi disetujui. Ruang Jitsi Meet, file .ics, dan 3 pengingat aktif.");
       } else {
         toast.info("Permintaan sesi ditolak.");
       }
@@ -129,7 +135,7 @@ export function MentorPortalClient({ mentorName }: { mentorName: string }) {
         toast.error(data.error ?? "Gagal mengunggah materi.");
         return;
       }
-      toast.success("Materi pelatihan berhasil dibagikan ke tim!");
+      toast.success("Materi pelatihan dibagikan.");
       setMaterialSessionId(null);
       setMatTitle("");
       setMatUrl("");
@@ -146,154 +152,138 @@ export function MentorPortalClient({ mentorName }: { mentorName: string }) {
   const scheduled = sessions.filter((s) => s.status === "SCHEDULED" || s.status === "COMPLETED");
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-      <div>
-        <Badge className="bg-violet-600 text-white hover:bg-violet-600">
-          Portal Mentor · HITL Approval Gate
-        </Badge>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-          Selamat datang, {mentorName}
-        </h1>
-        <p className="text-sm text-slate-600">
-          Tinjau permintaan sesi dari tim mahasiswa. Menekan <strong>Approve</strong> akan otomatis
-          membuat tautan <strong>Jitsi Meet</strong> unik, mengirim kalender <code>.ics</code>, dan
-          menjadwalkan pengingat H-24j, H-1j, serta H-10m.
-        </p>
+    <div className="flex min-h-screen flex-col bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] px-6 py-3">
+        <div>
+          <h1 className="text-[15px] font-semibold tracking-[-0.015em] text-[#09090B]">
+            Portal Mentor · {mentorName}
+          </h1>
+          <p className="text-xs text-[#71717A]">
+            Persetujuan mentor otomatis membuat ruang Jitsi Meet unik, mengirim .ics, dan menjadwalkan
+            3 pengingat.
+          </p>
+        </div>
+        {pending.length > 0 && (
+          <span className="rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-xs font-medium text-[#92400E]">
+            {pending.length} menunggu persetujuan
+          </span>
+        )}
       </div>
 
-      {/* Inbox Pending Approval */}
-      <Card className="border-amber-200 bg-white">
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ShieldCheck className="h-4 w-4 text-amber-600" />
-              Menunggu Persetujuan Anda ({pending.length})
-            </CardTitle>
-            {pending.length > 0 && (
-              <Badge className="bg-amber-500 text-white hover:bg-amber-500">
-                PENDING_APPROVAL
-              </Badge>
-            )}
-          </div>
-          <CardDescription className="text-xs">
-            Sesi tidak akan terjadwal dan Jitsi room tidak akan dibuat sebelum Anda menyetujuinya.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
+      {/* Section 1: Pending Approval Inbox */}
+      <section className="border-b border-[#E5E7EB]">
+        <div className="bg-[#FAFAFB] px-6 py-2.5 text-xs font-medium text-[#52525B]">
+          Permintaan Masuk ({pending.length})
+        </div>
+        <div className="divide-y divide-[#ECEEF2]">
           {loading ? (
-            <p className="text-xs text-slate-500">Memuat permintaan sesi...</p>
+            <p className="p-6 text-xs text-[#71717A]">Memuat permintaan...</p>
           ) : pending.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-slate-200 py-6 text-center text-xs text-slate-500">
-              Tidak ada permintaan sesi yang menunggu persetujuan saat ini.
+            <p className="px-6 py-8 text-xs text-[#71717A]">
+              Tidak ada permintaan sesi yang menunggu persetujuan.
             </p>
           ) : (
             pending.map((s) => (
-              <div
-                key={s.id}
-                className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 text-xs"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h4 className="text-sm font-semibold text-slate-900">{s.topic}</h4>
-                    <p className="text-slate-600">
-                      Tim: <strong>{s.team.name}</strong> ({s.team.competitionName})
+              <div key={s.id} className="space-y-3 px-6 py-5 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-semibold text-[#09090B]">{s.topic}</h3>
+                    <p className="text-[#52525B]">
+                      Tim <strong className="font-medium text-[#09090B]">{s.team.name}</strong> (
+                      {s.team.competitionName})
                     </p>
-                    <p className="mt-1 inline-flex items-center gap-1.5 text-slate-700">
-                      <Calendar className="h-3.5 w-3.5 text-indigo-600" />
+                    <p className="inline-flex items-center gap-1.5 text-[11px] text-[#71717A] tabular-nums">
+                      <Calendar className="h-3.5 w-3.5" />
                       {formatWIB(s.scheduledAt)} WIB · {s.durationMinutes} menit
                     </p>
-                    {s.agenda && <p className="mt-1 text-slate-600">Agenda: {s.agenda}</p>}
+                    {s.agenda && <p className="text-[#52525B]">Agenda: {s.agenda}</p>}
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busyId === s.id}
-                      onClick={() => handleDecision(s.id, "REJECT")}
-                      className="gap-1.5 text-rose-700 hover:bg-rose-50"
-                    >
-                      <XCircle className="h-4 w-4" />
-                      Reject
-                    </Button>
-                    <Button
-                      size="sm"
-                      disabled={busyId === s.id}
-                      onClick={() => handleDecision(s.id, "APPROVE")}
-                      className="gap-1.5 bg-emerald-600 hover:bg-emerald-700"
-                    >
-                      {busyId === s.id ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="h-4 w-4" />
-                      )}
-                      Approve &amp; Buat Jitsi Meet
-                    </Button>
+                  <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
+                    <Input
+                      value={notesBySession[s.id] ?? ""}
+                      onChange={(e) =>
+                        setNotesBySession((prev) => ({ ...prev, [s.id]: e.target.value }))
+                      }
+                      placeholder="Catatan untuk tim (opsional)..."
+                      className="h-8.5 border-[#E4E4E7] bg-[#FAFAFB] text-xs sm:w-64"
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busyId === s.id}
+                        onClick={() => handleDecision(s.id, "REJECT")}
+                        className="h-8 gap-1 text-xs text-[#71717A] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Tolak
+                      </Button>
+                      <Button
+                        size="sm"
+                        disabled={busyId === s.id}
+                        onClick={() => handleDecision(s.id, "APPROVE")}
+                        className="h-8 gap-1.5 rounded-full bg-[#0071E3] px-3.5 text-xs font-medium text-white hover:bg-[#0077ED]"
+                      >
+                        {busyId === s.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Check className="h-3.5 w-3.5" />
+                        )}
+                        Approve &amp; Buat Jitsi
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </div>
             ))
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
-      {/* Scheduled Sessions & Materials */}
-      <Card className="border-slate-200">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Video className="h-4 w-4 text-emerald-600" />
-            Sesi Terjadwal &amp; Modul Materi ({scheduled.length})
-          </CardTitle>
-          <CardDescription className="text-xs">
-            Masuk ke ruang Jitsi Meet atau unggah materi pelatihan untuk tim bimbingan Anda.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      {/* Section 2: Scheduled Sessions */}
+      <section>
+        <div className="bg-[#FAFAFB] px-6 py-2.5 text-xs font-medium text-[#52525B]">
+          Sesi Terjadwal &amp; Materi ({scheduled.length})
+        </div>
+        <div className="divide-y divide-[#ECEEF2]">
           {scheduled.length === 0 ? (
-            <p className="py-6 text-center text-xs text-slate-500">
-              Belum ada sesi terjadwal.
-            </p>
+            <p className="px-6 py-8 text-xs text-[#71717A]">Belum ada sesi terjadwal.</p>
           ) : (
             scheduled.map((s) => (
-              <div key={s.id} className="space-y-3 rounded-xl border border-slate-200 p-4 text-xs">
-                <div className="flex flex-wrap items-start justify-between gap-2">
+              <div key={s.id} className="space-y-3 px-6 py-5 text-xs">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2">
-                      <h4 className="text-sm font-semibold text-slate-900">{s.topic}</h4>
-                      <Badge
-                        className={
-                          s.status === "SCHEDULED"
-                            ? "bg-emerald-600 text-white hover:bg-emerald-600"
-                            : "bg-slate-200 text-slate-700"
-                        }
-                      >
+                      <h3 className="text-sm font-semibold text-[#09090B]">{s.topic}</h3>
+                      <span className="rounded-full bg-[#ECFDF3] px-2 py-0.5 text-[11px] font-medium text-[#027A48]">
                         {s.status}
-                      </Badge>
+                      </span>
                     </div>
-                    <p className="text-slate-600">
-                      Tim <strong>{s.team.name}</strong> ·{" "}
-                      <Clock className="mr-1 inline h-3 w-3" />
+                    <p className="mt-1 text-[#52525B] tabular-nums">
+                      Tim <strong className="font-medium text-[#09090B]">{s.team.name}</strong> ·{" "}
+                      <Clock className="mr-1 inline h-3 w-3 text-[#71717A]" />
                       {formatWIB(s.scheduledAt)} WIB
                     </p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
+
+                  <div className="flex flex-wrap items-center gap-2">
                     {s.jitsiRoomUrl && (
                       <>
                         <a href={`/api/sessions/${s.id}/ics`}>
-                          <Button size="sm" variant="outline" className="gap-1.5">
+                          <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs">
                             <Download className="h-3.5 w-3.5" />
                             .ics
                           </Button>
                         </a>
-                        <a href={s.jitsiRoomUrl} target="_blank" rel="noreferrer">
-                          <Button
-                            size="sm"
-                            className="gap-1.5 bg-emerald-600 hover:bg-emerald-700"
-                          >
-                            <Video className="h-3.5 w-3.5" />
-                            Masuk Sesi (Jitsi)
-                          </Button>
-                        </a>
+                        <Button
+                          size="sm"
+                          onClick={() => setActiveJitsi({ url: s.jitsiRoomUrl!, topic: s.topic })}
+                          className="h-8 gap-1.5 rounded-full bg-[#0071E3] px-3.5 text-xs font-medium text-white hover:bg-[#0077ED]"
+                        >
+                          <Video className="h-3.5 w-3.5" />
+                          Masuk Sesi
+                        </Button>
                       </>
                     )}
                     <Button
@@ -302,27 +292,28 @@ export function MentorPortalClient({ mentorName }: { mentorName: string }) {
                       onClick={() =>
                         setMaterialSessionId(materialSessionId === s.id ? null : s.id)
                       }
-                      className="gap-1.5"
+                      className="h-8 gap-1.5 text-xs"
                     >
                       <FilePlus2 className="h-3.5 w-3.5" />
-                      Unggah Materi
+                      Materi
                     </Button>
                   </div>
                 </div>
 
                 {s.jitsiRoomUrl && (
-                  <p className="rounded bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-600">
-                    Jitsi Room: {s.jitsiRoomUrl}
-                  </p>
+                  <div className="space-y-1.5">
+                    <p className="font-mono text-[11px] text-[#71717A]">{s.jitsiRoomUrl}</p>
+                    <ReminderTimeline reminders={s.reminders} />
+                  </div>
                 )}
 
                 {materialSessionId === s.id && (
                   <form
                     onSubmit={(e) => handleUploadMaterial(e, s.id)}
-                    className="grid gap-2.5 rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 sm:grid-cols-3"
+                    className="grid gap-3 rounded-lg border border-[#E5E7EB] bg-[#FAFAFB] p-3.5 sm:grid-cols-3"
                   >
                     <div className="space-y-1">
-                      <Label className="text-xs">Judul Materi</Label>
+                      <Label className="text-[11px]">Judul Materi</Label>
                       <Input
                         required
                         value={matTitle}
@@ -332,7 +323,7 @@ export function MentorPortalClient({ mentorName }: { mentorName: string }) {
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">Tautan Dokumen (URL)</Label>
+                      <Label className="text-[11px]">URL Dokumen</Label>
                       <Input
                         required
                         type="url"
@@ -343,7 +334,7 @@ export function MentorPortalClient({ mentorName }: { mentorName: string }) {
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">Catatan Singkat</Label>
+                      <Label className="text-[11px]">Catatan</Label>
                       <div className="flex gap-2">
                         <Input
                           value={matDesc}
@@ -351,7 +342,12 @@ export function MentorPortalClient({ mentorName }: { mentorName: string }) {
                           placeholder="Opsional"
                           className="h-8 bg-white text-xs"
                         />
-                        <Button type="submit" size="sm" disabled={uploading}>
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={uploading}
+                          className="h-8 bg-[#09090B] text-xs text-white"
+                        >
                           {uploading ? "..." : "Simpan"}
                         </Button>
                       </div>
@@ -360,18 +356,18 @@ export function MentorPortalClient({ mentorName }: { mentorName: string }) {
                 )}
 
                 {s.materials.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2">
                     {s.materials.map((m) => (
                       <a
                         key={m.id}
                         href={m.fileUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-indigo-700 hover:bg-indigo-50"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-[#FAFAFB] px-2.5 py-1 text-[11px] font-medium text-[#09090B] hover:border-[#0052FF] hover:text-[#0052FF]"
                       >
-                        <FileText className="h-3.5 w-3.5" />
+                        <FileText className="h-3 w-3" />
                         {m.title}
-                        <ExternalLink className="h-3 w-3" />
+                        <ExternalLink className="h-3 w-3 text-[#A1A1AA]" />
                       </a>
                     ))}
                   </div>
@@ -379,8 +375,14 @@ export function MentorPortalClient({ mentorName }: { mentorName: string }) {
               </div>
             ))
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
+
+      <JitsiRoomModal
+        roomUrl={activeJitsi?.url ?? null}
+        topic={activeJitsi?.topic ?? "Sesi Mentoring"}
+        onClose={() => setActiveJitsi(null)}
+      />
     </div>
   );
 }

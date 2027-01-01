@@ -9,15 +9,35 @@ import {
   toolProposeMentorshipSession,
   toolProposeTeamFormation,
   toolSearch3HCandidates,
+  toolValidatePortfolio,
 } from "@/lib/ai/tools";
 import type {
   AgentStreamEvent,
   PlanStep,
+  PortfolioLinkItem,
   SerializedApproval,
   ToolLogEntry,
 } from "@/lib/ai/types";
 
 const AGENT_TOOLS: ChatCompletionTool[] = [
+  {
+    type: "function",
+    function: {
+      name: "validate_portfolio",
+      description:
+        "Mengekstrak & memvalidasi skill vector peran 3H (HACKER, HIPSTER, HUSTLER) dari tautan portofolio pengguna saat ini di PostgreSQL.",
+      parameters: {
+        type: "object",
+        properties: {
+          role3H: {
+            type: "string",
+            enum: ["HACKER", "HIPSTER", "HUSTLER"],
+            description: "Peran 3H pengguna (opsional, default dari profil pengguna).",
+          },
+        },
+      },
+    },
+  },
   {
     type: "function",
     function: {
@@ -137,6 +157,7 @@ const AGENT_TOOLS: ChatCompletionTool[] = [
 // ─────────────────────── Intent & Date Parser (untuk Plan + Fallback) ───────────────────────
 
 interface ParsedIntent {
+  wantsPortfolio: boolean;
   wantsTeam: boolean;
   wantsMentor: boolean;
   wantsMilestones: boolean;
@@ -202,11 +223,12 @@ function parseDeadlineFromPrompt(prompt: string): string {
 
 function parsePromptIntent(prompt: string): ParsedIntent {
   const lower = prompt.toLowerCase();
+  const wantsPortfolio = /validasi|portofolio|portfolio|skill\s*vector|profil\s*3h/.test(lower);
   const wantsTeam = /tim|team|3h|hacker|hipster|hustler|rekan|kandidat|match/.test(lower);
   const wantsMentor = /mentor|bimbing|konsultasi|jitsi|dosen|praktisi/.test(lower);
   const wantsMilestones = /milestone|jadwal|timeline|deadline|tenggat|tahap/.test(lower);
 
-  const allFalse = !wantsTeam && !wantsMentor && !wantsMilestones;
+  const allFalse = !wantsPortfolio && !wantsTeam && !wantsMentor && !wantsMilestones;
 
   let competitionType = "fintech";
   if (/agri|tani|pangan|iot|farm/.test(lower)) competitionType = "agritech";
@@ -229,6 +251,7 @@ function parsePromptIntent(prompt: string): ParsedIntent {
   if (/ai|data|ml/.test(lower)) mentorTags.add("ai");
 
   return {
+    wantsPortfolio,
     wantsTeam: allFalse ? true : wantsTeam,
     wantsMentor: allFalse ? true : wantsMentor,
     wantsMilestones: allFalse ? true : wantsMilestones,
@@ -241,6 +264,14 @@ function parsePromptIntent(prompt: string): ParsedIntent {
 
 function buildInitialPlan(intent: ParsedIntent): PlanStep[] {
   const steps: PlanStep[] = [];
+  if (intent.wantsPortfolio) {
+    steps.push({
+      id: "step-portfolio",
+      title: "Validasi Portofolio & Skill Vector 3H",
+      description: "Mengekstrak skill vector tervalidasi dari tautan portofolio di profil Anda.",
+      status: "pending",
+    });
+  }
   if (intent.wantsTeam) {
     steps.push({
       id: "step-team",
@@ -352,12 +383,43 @@ export async function runAgentWorkflow(params: {
   };
 
   const executeToolCall = async (name: string, rawArgs: Record<string, unknown>): Promise<unknown> => {
+    const startedAt = Date.now();
     await pushLog({
       kind: "tool_call",
       tool: name,
       args: rawArgs,
       summary: `Memanggil tool \`${name}\``,
     });
+
+    if (name === "validate_portfolio") {
+      setStepStatus("step-portfolio", "running");
+      const rawLinks = Array.isArray(user.studentProfile?.portfolioLinks)
+        ? (user.studentProfile.portfolioLinks as unknown as PortfolioLinkItem[])
+        : [];
+      const role3H =
+        rawArgs.role3H === "HACKER" || rawArgs.role3H === "HIPSTER" || rawArgs.role3H === "HUSTLER"
+          ? rawArgs.role3H
+          : (user.studentProfile?.role3h ?? "HUSTLER");
+      const res = await toolValidatePortfolio({
+        userId: user.id,
+        role3H,
+        portfolioLinks: rawLinks,
+      });
+      setStepStatus("step-portfolio", "done");
+      await pushLog({
+        kind: "tool_result",
+        tool: name,
+        durationMs: Date.now() - startedAt,
+        result: {
+          role3H: res.role3H,
+          skillScore: res.skillScore,
+          validationStatus: res.validationStatus,
+          topStrengths: res.validatedSkills.strengths,
+        },
+        summary: `Portofolio ${res.role3H} tervalidasi (${res.skillScore}/100) · Keunggulan: ${res.validatedSkills.strengths.join(", ")}.`,
+      });
+      return res;
+    }
 
     if (name === "search_3h_candidates") {
       setStepStatus("step-team", "running");
@@ -372,6 +434,7 @@ export async function runAgentWorkflow(params: {
       await pushLog({
         kind: "tool_result",
         tool: name,
+        durationMs: Date.now() - startedAt,
         result: {
           totalFound: res.totalFound,
           recommendedTeam: res.recommendedTeam.map((c) => ({
@@ -409,6 +472,7 @@ export async function runAgentWorkflow(params: {
       await pushLog({
         kind: "tool_result",
         tool: name,
+        durationMs: Date.now() - startedAt,
         result: { approvalId: res.approval.id, status: res.status },
         summary: `Draf tim "${rawArgs.teamName}" dibuat di Approval Gate (belum dikunci).`,
       });
@@ -428,6 +492,7 @@ export async function runAgentWorkflow(params: {
       await pushLog({
         kind: "tool_result",
         tool: name,
+        durationMs: Date.now() - startedAt,
         result: {
           totalFound: res.totalFound,
           topMentor: res.mentors[0]
@@ -458,6 +523,7 @@ export async function runAgentWorkflow(params: {
       await pushLog({
         kind: "tool_result",
         tool: name,
+        durationMs: Date.now() - startedAt,
         result: { approvalId: res.approval.id, status: res.status },
         summary: `Draf sesi mentoring dibuat di Approval Gate (belum mengunci jadwal / Jitsi).`,
       });
@@ -478,6 +544,7 @@ export async function runAgentWorkflow(params: {
       await pushLog({
         kind: "tool_result",
         tool: name,
+        durationMs: Date.now() - startedAt,
         result: { approvalId: res.approval.id, status: res.status },
         summary: `Draf 5 milestone lomba menuju ${String(rawArgs.finalDeadline ?? intent.finalDeadlineIso).slice(0, 10)} dibuat di Approval Gate.`,
       });
@@ -510,10 +577,11 @@ export async function runAgentWorkflow(params: {
             "Kamu adalah CoMatch AI Agent untuk kolaborasi tim kompetisi 3H (Hacker, Hipster, Hustler).",
             "ATURAN WAJIB:",
             "1. Gunakan tool untuk kueri PostgreSQL secara nyata. JANGAN mengarang userId atau mentorId.",
-            "2. Setelah menemukan kandidat 3H lewat `search_3h_candidates`, WAJIB panggil `propose_team_formation` dengan userId dari hasil tool.",
-            "3. Setelah menemukan mentor lewat `find_available_mentors`, WAJIB panggil `propose_mentorship_session` memakai mentorId dan salah satu availableSlots.",
-            "4. Jika user meminta milestone/jadwal lomba, panggil `propose_competition_milestones`.",
-            "5. Semua aksi permanen berhenti di Approval Gate (HITL). Setelah memanggil semua tool `propose_*`, tulis ringkasan singkat dalam Bahasa Indonesia yang meminta pengguna meninjau dan menekan tombol Approve.",
+            "2. Jika user meminta validasi portofolio/profil, panggil `validate_portfolio` terlebih dahulu.",
+            "3. Setelah menemukan kandidat 3H lewat `search_3h_candidates`, WAJIB panggil `propose_team_formation` dengan userId dari hasil tool.",
+            "4. Setelah menemukan mentor lewat `find_available_mentors`, WAJIB panggil `propose_mentorship_session` memakai mentorId dan salah satu availableSlots.",
+            "5. Jika user meminta milestone/jadwal lomba, panggil `propose_competition_milestones`.",
+            "6. Semua aksi permanen berhenti di Approval Gate (HITL). Setelah memanggil semua tool `propose_*`, tulis ringkasan singkat dalam Bahasa Indonesia yang meminta pengguna meninjau dan menekan tombol Approve.",
             `Konteks pengguna: nama="${user.fullName}", peran3H="${userRole3H}", peran yang dibutuhkan untuk melengkapi 3H=${JSON.stringify(missingRoles)}, tanggal hari ini=${new Date().toISOString().slice(0, 10)}.`,
           ].join("\n"),
         },
@@ -580,11 +648,18 @@ export async function runAgentWorkflow(params: {
   }
 
   // ── Jalur 2: Deterministic Agentic Fallback (tetap mengeksekusi tool PostgreSQL nyata!) ──
-  if (usedFallback && createdApprovals.length === 0) {
-    await pushLog({
-      kind: "thought",
-      summary: `Menjalankan Task Decomposition (${planSteps.length} tahap) terhadap database PostgreSQL nyata untuk "${intent.competitionName}".`,
-    });
+  const hasLockTeam = createdApprovals.some((a) => a.actionType === "LOCK_TEAM");
+  const hasMentorship = createdApprovals.some((a) => a.actionType === "SCHEDULE_MENTORSHIP");
+  const hasMilestones = createdApprovals.some((a) => a.actionType === "SAVE_MILESTONES");
+  const portfolioAlreadyDone = planSteps.find((s) => s.id === "step-portfolio")?.status === "done";
+
+  if (usedFallback) {
+    if (createdApprovals.length === 0) {
+      await pushLog({
+        kind: "thought",
+        summary: `Menjalankan Task Decomposition (${planSteps.length} tahap) terhadap database PostgreSQL nyata untuk "${intent.competitionName}".`,
+      });
+    }
 
     const userRole3H = user.studentProfile?.role3h ?? "HUSTLER";
     const missingRoles: Role3H[] = (["HACKER", "HIPSTER", "HUSTLER"] as Role3H[]).filter(
@@ -592,7 +667,11 @@ export async function runAgentWorkflow(params: {
     );
     const teamName = `Tim ${intent.competitionType.charAt(0).toUpperCase() + intent.competitionType.slice(1)} Nusantara`;
 
-    if (intent.wantsTeam) {
+    if (intent.wantsPortfolio && !portfolioAlreadyDone) {
+      await executeToolCall("validate_portfolio", { role3H: userRole3H });
+    }
+
+    if (intent.wantsTeam && !hasLockTeam) {
       const searchRes = (await executeToolCall("search_3h_candidates", {
         competitionType: intent.competitionType,
         requiredRoles: missingRoles,
@@ -613,7 +692,7 @@ export async function runAgentWorkflow(params: {
       });
     }
 
-    if (intent.wantsMentor) {
+    if (intent.wantsMentor && !hasMentorship) {
       const mentorRes = (await executeToolCall("find_available_mentors", {
         expertiseTags: intent.mentorTags,
         preferredDateRange: "7 hari ke depan",
@@ -633,7 +712,7 @@ export async function runAgentWorkflow(params: {
       }
     }
 
-    if (intent.wantsMilestones) {
+    if (intent.wantsMilestones && !hasMilestones) {
       await executeToolCall("propose_competition_milestones", {
         teamName,
         competitionName: intent.competitionName,
@@ -641,7 +720,7 @@ export async function runAgentWorkflow(params: {
       });
     }
 
-    finalSummary = `Agen telah menyelesaikan analisis untuk **${intent.competitionName}** dan menyiapkan **${createdApprovals.length} draf aksi** di Approval Gate. Silakan tinjau setiap kartu usulan di bawah lalu tekan **Approve** untuk mengeksekusi aksi permanen.`;
+    finalSummary = `Agen telah menyelesaikan analisis untuk **${intent.competitionName}** dan menyiapkan **${createdApprovals.length} draf aksi** di Approval Gate. Anda dapat menyesuaikan nama tim, slot mentor, atau jadwal milestone sebelum menekan **Approve** untuk mengeksekusi aksi permanen.`;
   }
 
   // ── Berhenti di HITL Approval Gate ──

@@ -42,6 +42,18 @@ export async function GET() {
           },
         },
         materials: { orderBy: { uploadedAt: "desc" } },
+        reminders: {
+          where: { userId: session.sub },
+          orderBy: { sendAt: "asc" },
+          select: {
+            id: true,
+            type: true,
+            sendAt: true,
+            status: true,
+            sentAt: true,
+            idempotencyKey: true,
+          },
+        },
       },
       orderBy: { scheduledAt: "asc" },
     });
